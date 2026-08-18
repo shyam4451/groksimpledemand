@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Demand Zone Scanner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; }
+    .card { transition: all 0.2s ease; }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 12px 24px -8px rgba(0,0,0,0.08); }
+  </style>
+</head>
+<body class="bg-[#FAF7F2] text-gray-900 min-h-screen">
+
+  <!-- Header -->
+  <header class="bg-white border-b border-gray-200 sticky top-0 z-50">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight">Demand Zone Scanner</h1>
+        <p class="text-xs text-gray-500">NSE Cash • 4H + Daily</p>
+      </div>
+      <div class="text-right">
+        <div class="text-xs text-gray-400" id="statusText">Ready</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="max-w-6xl mx-auto px-4 py-6 space-y-5">
+
+    <!-- Token Input -->
+    <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm">
+      <label class="block text-xs font-medium text-gray-500 mb-1.5">Dhan Access Token (paste fresh token here)</label>
+      <div class="flex gap-2">
+        <input id="tokenInput" type="password" placeholder="Paste your 24h Access Token from Dhan..." 
+               class="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-300">
+        <button onclick="saveToken()" class="bg-gray-900 text-white px-4 py-2.5 rounded-xl text-sm font-medium">Save</button>
+      </div>
+      <p class="text-xs text-gray-400 mt-2">Get it from web.dhan.co → Profile → Access DhanHQ APIs → Generate Access Token</p>
+    </div>
+
+    <!-- Filters -->
+    <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-xs font-medium text-gray-500 mb-1">Timeframe</label>
+          <select id="timeframe" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
+            <option value="both">Both (Confluence)</option>
+            <option value="daily">Daily only</option>
+            <option value="4h">4H only</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-gray-500 mb-1">Symbols (comma separated)</label>
+          <input id="symbols" value="RELIANCE,TCS,HDFCBANK,INFY,SBIN,ICICIBANK,ITC,BAJFINANCE" 
+                 class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-sm">
+        </div>
+        <div class="flex items-end">
+          <button onclick="runScan()" id="scanBtn" class="w-full bg-gray-900 text-white py-2.5 rounded-xl text-sm font-medium">
+            Scan Now
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Results -->
+    <div class="flex items-center justify-between">
+      <p class="text-sm text-gray-500"><span id="resultCount" class="font-medium text-gray-800">0</span> setups found</p>
+      <p class="text-xs text-gray-400" id="scanTime"></p>
+    </div>
+
+    <div id="cards" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- cards go here -->
+    </div>
+  </div>
+
+  <script>
+    // Change this to your backend URL after deploying
+    const API_BASE = window.location.origin;
+
+    function saveToken() {
+      const token = document.getElementById("tokenInput").value.trim();
+      if (!token) return alert("Please paste a token");
+      localStorage.setItem("dhan_token", token);
+      document.getElementById("statusText").textContent = "Token saved";
+      alert("Token saved on this device");
+    }
+
+    function getToken() {
+      return localStorage.getItem("dhan_token") || "";
+    }
+
+    // Load token on start
+    window.onload = () => {
+      const t = getToken();
+      if (t) {
+        document.getElementById("tokenInput").value = t;
+        document.getElementById("statusText").textContent = "Token ready";
+      }
+    };
+
+    function statusColor(status) {
+      if (status === "Fresh") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+      if (status === "Tested 1x") return "bg-blue-50 text-blue-700 border-blue-200";
+      if (status === "Tested 2x") return "bg-amber-50 text-amber-700 border-amber-200";
+      return "bg-gray-100 text-gray-600 border-gray-200";
+    }
+
+    async function runScan() {
+      const token = getToken() || document.getElementById("tokenInput").value.trim();
+      if (!token) {
+        alert("Please paste and save your Dhan Access Token first");
+        return;
+      }
+
+      const btn = document.getElementById("scanBtn");
+      btn.textContent = "Scanning...";
+      btn.disabled = true;
+      document.getElementById("statusText").textContent = "Scanning...";
+
+      const symbols = document.getElementById("symbols").value;
+      const timeframe = document.getElementById("timeframe").value;
+
+      try {
+        const url = `${API_BASE}/scan?symbols=${encodeURIComponent(symbols)}&timeframe=${timeframe}&token=${encodeURIComponent(token)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.detail || "Scan failed");
+        }
+
+        renderCards(data.zones || []);
+        document.getElementById("resultCount").textContent = data.count || 0;
+        document.getElementById("scanTime").textContent = "Scanned " + new Date().toLocaleTimeString();
+        document.getElementById("statusText").textContent = "Done";
+      } catch (err) {
+        alert("Error: " + err.message);
+        document.getElementById("statusText").textContent = "Error";
+      } finally {
+        btn.textContent = "Scan Now";
+        btn.disabled = false;
+      }
+    }
+
+    function renderCards(zones) {
+      const container = document.getElementById("cards");
+      if (!zones.length) {
+        container.innerHTML = `<div class="col-span-full py-16 text-center text-gray-400">No demand zones found</div>`;
+        return;
+      }
+
+      container.innerHTML = zones.map(z => `
+        <div class="card bg-white rounded-2xl border border-gray-200 p-5 shadow-sm flex flex-col">
+          <div class="flex items-start justify-between mb-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="font-semibold text-lg">${z.symbol}</h3>
+                <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">${z.timeframe}</span>
+              </div>
+            </div>
+            <span class="text-xs font-medium px-2.5 py-1 rounded-full border ${statusColor(z.status)}">${z.status}</span>
+          </div>
+
+          <div class="bg-gray-50 rounded-xl p-3 mb-3">
+            <div class="text-xs text-gray-500 mb-0.5">Demand Zone</div>
+            <div class="font-medium">₹${z.zone_low} – ₹${z.zone_high}</div>
+            <div class="text-xs text-gray-400 mt-1">Current: ₹${z.current_price}</div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 mb-3">
+            <div>
+              <div class="text-xs text-gray-500">Measured Move</div>
+              <div class="font-semibold text-emerald-700">₹${z.measured_move_target}</div>
+            </div>
+            <div>
+              <div class="text-xs text-gray-500">Prev Resistance</div>
+              <div class="font-semibold">₹${z.previous_resistance || "—"}</div>
+            </div>
+          </div>
+
+          <div class="mt-auto pt-3 border-t border-gray-100">
+            <div class="text-xs font-semibold text-gray-700 mb-1">Grok Analysis</div>
+            <p class="text-sm text-gray-600 leading-relaxed">${z.analysis || ""}</p>
+          </div>
+
+          <div class="flex justify-between pt-3 mt-2 border-t border-gray-100 text-xs text-gray-500">
+            <span>Strength ${z.strength_score}</span>
+            <span>${z.tests} test${z.tests !== 1 ? "s" : ""}</span>
+          </div>
+        </div>
+      `).join("");
+    }
+  </script>
+</body>
+</html>
